@@ -1,15 +1,31 @@
 /**
  * Spatial TV Remote & D-Pad Keyboard Navigation Engine
- * Hỗ trợ: Focus trap trong Modal, không xung đột <select> và <input>
+ * Chỉ kích hoạt giao diện & điều hướng D-Pad khi chạy trên Smart TV (hoặc ?tv=1)
  */
 const TVNavigator = {
+  isTVMode: false,
   currentFocus: null,
   focusableSelector: '.tv-focusable:not([disabled]):not(.hidden)',
 
+  detectSmartTV() {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tv') === '1') return true;
+    if (params.get('tv') === '0') return false;
+
+    const ua = navigator.userAgent || '';
+    const tvRegex = /SmartTV|SMART-TV|Tizen|Web0S|WebOS|Android TV|GoogleTV|BRAVIA|AFT|CrKey|AppleTV|NetCast|Viera|HbbTV|MiTV|SHIELD|Roku|Vizio|Hisense|TCL|Opera TV|Bada|PlayStation|Xbox/i;
+    return tvRegex.test(ua);
+  },
+
   init() {
+    this.isTVMode = this.detectSmartTV();
+    document.body.classList.toggle('tv-mode', this.isTVMode);
+
     window.addEventListener('keydown', (e) => this.handleKeyDown(e));
 
-    // Cập nhật focus ngầm khi rê chuột, tránh gây giật scroll
+    if (!this.isTVMode) return;
+
+    // Chỉ lắng nghe hover đồng bộ focus khi đang ở chế độ TV
     document.addEventListener('mouseover', (e) => {
       const target = e.target.closest(this.focusableSelector);
       if (target && target !== this.currentFocus) {
@@ -29,7 +45,6 @@ const TVNavigator = {
   },
 
   getFocusableElements() {
-    // Khóa focus trong Modal nếu modal đang mở
     const guideModal = document.getElementById('tv-guide-modal');
     const root = (guideModal && !guideModal.classList.contains('hidden')) ? guideModal : document;
 
@@ -39,7 +54,7 @@ const TVNavigator = {
   },
 
   setFocus(el, shouldScroll = true) {
-    if (!el) return;
+    if (!this.isTVMode || !el) return;
     if (this.currentFocus) {
       this.currentFocus.classList.remove('tv-focused');
     }
@@ -55,10 +70,38 @@ const TVNavigator = {
   handleKeyDown(e) {
     const active = document.activeElement;
     const tag = active ? active.tagName : '';
+    const key = e.key;
 
-    // Đang gõ trong ô input (tìm phim / tìm tập)
+    // Phím tắt media cơ bản (Space / F) dùng được cho cả PC và TV khi xem qua Plyr
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+      if (window.location.hash.startsWith('#watch') && window.PlayerController && !window.PlayerController.isEmbedActive()) {
+        if (key === ' ' || key === 'Spacebar') {
+          e.preventDefault();
+          window.PlayerController.togglePlay();
+          return;
+        }
+        if (key === 'f' || key === 'F') {
+          e.preventDefault();
+          window.PlayerController.toggleFullscreen();
+          return;
+        }
+      }
+    }
+
+    // Nếu không phải TV: chỉ xử lý phím ESC đóng modal (nếu có), không chặn mũi tên/Enter
+    if (!this.isTVMode) {
+      if (key === 'Escape') {
+        const guideModal = document.getElementById('tv-guide-modal');
+        if (guideModal && !guideModal.classList.contains('hidden')) {
+          guideModal.classList.add('hidden');
+        }
+      }
+      return;
+    }
+
+    // ── Logic điều khiển dành riêng cho TV Mode ──
     if (tag === 'INPUT') {
-      if (e.key === 'Escape' || e.key === 'ArrowDown') {
+      if (key === 'Escape' || key === 'ArrowDown') {
         active.blur();
         const firstCard = document.querySelector('.movie-card.tv-focusable, .episode-btn.tv-focusable');
         if (firstCard) this.setFocus(firstCard);
@@ -67,14 +110,11 @@ const TVNavigator = {
       return;
     }
 
-    // Đang mở dropdown <select>: nhường ArrowUp / ArrowDown / Enter cho trình duyệt chọn mục
-    if (tag === 'SELECT' && ['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
+    if (tag === 'SELECT' && ['ArrowUp', 'ArrowDown', 'Enter'].includes(key)) {
       return;
     }
 
-    const key = e.key;
     const isDirection = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key);
-
     if (isDirection) {
       e.preventDefault();
       this.navigateDirection(key);
@@ -101,18 +141,6 @@ const TVNavigator = {
       if (window.location.hash.startsWith('#watch')) {
         e.preventDefault();
         window.history.back();
-      }
-      return;
-    }
-
-    // Phím tắt Space / F khi xem bằng Plyr
-    if (window.location.hash.startsWith('#watch') && window.PlayerController && !window.PlayerController.isEmbedActive()) {
-      if (key === ' ' || key === 'Spacebar') {
-        e.preventDefault();
-        window.PlayerController.togglePlay();
-      } else if (key === 'f' || key === 'F') {
-        e.preventDefault();
-        window.PlayerController.toggleFullscreen();
       }
     }
   },

@@ -24,7 +24,6 @@ body {
   font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
   letter-spacing: -0.015em;
   background-color: var(--page-bg);
-  /* Nền Aurora Mesh đa tầng để kính Liquid Glass khúc xạ rõ */
   background-image:
     radial-gradient(ellipse 65% 45% at 18% 8%, rgba(229, 9, 20, 0.28) 0%, transparent 62%),
     radial-gradient(ellipse 60% 50% at 85% 12%, rgba(37, 99, 235, 0.26) 0%, transparent 60%),
@@ -36,7 +35,6 @@ body {
   overflow-x: hidden;
 }
 
-/* Lớp lưới ánh sáng siêu mịn tăng chiều sâu không gian */
 body::before {
   content: "";
   position: fixed;
@@ -48,6 +46,11 @@ body::before {
   background-size: 32px 32px;
   mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 30%, transparent 100%);
   -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 30%, #000 30%, transparent 100%);
+}
+
+/* ── Ẩn hoàn toàn nút hướng dẫn TV trên PC & Điện thoại ── */
+body:not(.tv-mode) #tv-guide-btn {
+  display: none !important;
 }
 
 button,
@@ -378,7 +381,7 @@ nav .nav-link.active::after {
 }
 
 .movie-card:hover,
-.movie-card.tv-focused {
+body.tv-mode .movie-card.tv-focused {
   transform: translateY(-6px);
 }
 
@@ -397,7 +400,7 @@ nav .nav-link.active::after {
 }
 
 .movie-card:hover .poster-container,
-.movie-card.tv-focused .poster-container {
+body.tv-mode .movie-card.tv-focused .poster-container {
   border-color: rgba(255, 255, 255, 0.38);
   box-shadow:
     0 20px 42px rgba(0, 0, 0, 0.72),
@@ -445,13 +448,13 @@ nav .nav-link.active::after {
 }
 
 .movie-card:hover .poster-container::before,
-.movie-card.tv-focused .poster-container::before {
+body.tv-mode .movie-card.tv-focused .poster-container::before {
   opacity: 1;
   transform: translate(-50%, -50%) scale(1);
 }
 
 .movie-card:hover .poster-container::after,
-.movie-card.tv-focused .poster-container::after {
+body.tv-mode .movie-card.tv-focused .poster-container::after {
   opacity: 1;
   background:
     linear-gradient(135deg, rgba(255, 255, 255, 0.2) 0%, transparent 42%),
@@ -468,7 +471,7 @@ nav .nav-link.active::after {
 }
 
 .movie-card:hover .poster-img,
-.movie-card.tv-focused .poster-img {
+body.tv-mode .movie-card.tv-focused .poster-img {
   transform: scale(1.06);
 }
 
@@ -543,14 +546,14 @@ nav .nav-link.active::after {
   color: #fff;
 }
 
-/* ── Focus Ring (TV Remote) ── */
+/* ── Focus Ring (Chỉ bật viền đỏ ở TV Mode) ── */
 .tv-focusable {
   outline: none !important;
   transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.2s ease;
 }
 
-.tv-focusable:focus-visible,
-.tv-focused {
+body.tv-mode .tv-focusable:focus-visible,
+body.tv-mode .tv-focused {
   outline: 2px solid var(--accent) !important;
   outline-offset: 3px;
   box-shadow: 0 0 0 4px rgba(229, 9, 20, 0.28) !important;
