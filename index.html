@@ -87,7 +87,7 @@
 
   <!-- MAIN CONTAINER (SPA PAGES) -->
   <main class="pt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-    
+
     <!-- PAGE 1: HOME -->
     <section id="page-home" class="spa-page">
       <p id="catalog-status" class="catalog-status" role="status">Đang kết nối nguồn phim...</p>
@@ -99,13 +99,37 @@
         <div class="swiper-button-prev text-white/80 hover:text-white"></div>
       </div>
 
+      <!-- Continue Watching Section -->
+      <div id="continue-watching-section" class="mb-10 hidden">
+        <div class="catalog-heading flex items-center justify-between mb-4">
+          <h2 class="text-xl sm:text-2xl font-bold flex items-center gap-2">
+            <span class="w-2 h-6 bg-emerald-500 rounded-full inline-block"></span> Tiếp Tục Xem
+          </h2>
+          <button class="text-xs sm:text-sm text-slate-400 hover:text-red-400 font-medium" onclick="app.clearWatchHistory()">
+            Xóa tất cả
+          </button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4" id="continue-watching-grid"></div>
+      </div>
+
+      <!-- Latest Updated Section -->
+      <div class="mb-10">
+        <div class="catalog-heading flex items-center justify-between mb-4">
+          <h2 class="text-xl sm:text-2xl font-bold flex items-center gap-2">
+            <span class="w-2 h-6 bg-purple-500 rounded-full inline-block"></span> Phim Mới Cập Nhật
+          </h2>
+          <button class="text-xs sm:text-sm text-red-400 hover:text-red-300 font-medium" onclick="app.navigate('explore', 'series')">Xem tất cả <i class="fa-solid fa-chevron-right text-xs"></i></button>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4" id="latest-grid"></div>
+      </div>
+
       <!-- Trending Section -->
       <div class="mb-10">
         <div class="catalog-heading flex items-center justify-between mb-4">
           <h2 class="text-xl sm:text-2xl font-bold flex items-center gap-2">
             <span class="w-2 h-6 bg-red-600 rounded-full inline-block"></span> Phim Đang Thịnh Hành
           </h2>
-          <button class="text-xs sm:text-sm text-red-400 hover:text-red-300 font-medium" onclick="app.navigate('explore', {category: 'all'})">Xem tất cả <i class="fa-solid fa-chevron-right text-xs"></i></button>
+          <button class="text-xs sm:text-sm text-red-400 hover:text-red-300 font-medium" onclick="app.navigate('explore', 'movies')">Xem tất cả <i class="fa-solid fa-chevron-right text-xs"></i></button>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4" id="trending-grid"></div>
       </div>
@@ -233,6 +257,7 @@
             <span>Danh sách tập</span>
             <span class="text-xs text-slate-400 font-normal" id="episode-count-badge">Tập 1</span>
           </h3>
+          <input type="text" id="episode-search" class="hidden w-full mb-3 bg-slate-950/80 border border-white/15 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-red-500" placeholder="Tìm nhanh số tập...">
           <div class="grid grid-cols-4 sm:grid-cols-5 lg:grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-1" id="episode-list">
             <!-- Dynamic Episode buttons -->
           </div>

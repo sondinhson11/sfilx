@@ -1,9 +1,13 @@
 /**
- * SFlix movie catalog and NguonC API adapter.
+ * SFlix movie catalog and NguonC API adapter (with TTL Cache & AbortSignal).
  */
 const MovieDB = {
   apiBase: 'https://phim.nguonc.com/api',
   apiMovies: new Map(),
+  catalogCache: new Map(),
+  detailCache: new Map(),
+  cacheTTL: 5 * 60 * 1000, // 5 phút
+
   catalogFilters: {
     genres: [
       { slug: 'hanh-dong', name: 'Hành động' },
@@ -44,9 +48,7 @@ const MovieDB = {
     ]
   },
 
-  movies: [
-
-  ],
+  movies: [],
 
   getTrending() {
     return this.movies.filter(m => m.isTrending);
@@ -83,15 +85,29 @@ const MovieDB = {
     };
   },
 
-  async fetchCatalog({ page = 1, search = '', genre = 'all', country = 'all', year = 'all', language = 'all', type = 'latest' } = {}) {
+  getCache(map, key) {
+    const entry = map.get(key);
+    if (!entry) return null;
+    if (Date.now() - entry.timestamp > this.cacheTTL) {
+      map.delete(key);
+      return null;
+    }
+    return entry.data;
+  },
+
+  setCache(map, key, data) {
+    map.set(key, { data, timestamp: Date.now() });
+  },
+
+  async fetchCatalog({ page = 1, search = '', genre = 'all', country = 'all', year = 'all', language = 'all', type = 'latest', signal } = {}) {
     let path;
     const params = new URLSearchParams({ page: String(page) });
 
-    if (type === 'animation') {
-      path = '/films/danh-sach/hoat-hinh';
-    } else if (search.trim()) {
+    if (search.trim()) {
       path = '/films/search';
       params.set('keyword', search.trim());
+    } else if (type === 'animation') {
+      path = '/films/danh-sach/hoat-hinh';
     } else if (genre !== 'all') {
       const selectedGenre = this.catalogFilters.genres.find(item =>
         item.slug === genre || this.toSlug(item.name) === this.toSlug(genre)
@@ -113,7 +129,12 @@ const MovieDB = {
       path = '/films/phim-moi-cap-nhat';
     }
 
-    const response = await fetch(`${this.apiBase}${path}?${params.toString()}`);
+    const url = `${this.apiBase}${path}?${params.toString()}`;
+    const cacheKey = `${type}|${search.trim()}|${url}`;
+    const cached = this.getCache(this.catalogCache, cacheKey);
+    if (cached) return cached;
+
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`NguonC trả về HTTP ${response.status}`);
     const data = await response.json();
     if (data.status !== 'success' || !Array.isArray(data.items)) {
@@ -121,27 +142,29 @@ const MovieDB = {
     }
 
     const appliedFilters = {
-      genre: type !== 'animation' && !search.trim() && genre !== 'all'
+      genre: !search.trim() && type !== 'animation' && genre !== 'all'
         ? this.catalogFilters.genres.find(item => item.slug === genre || this.toSlug(item.name) === this.toSlug(genre))?.name || ''
         : 'all',
-      country: type !== 'animation' && !search.trim() && genre === 'all' && country !== 'all'
+      country: !search.trim() && type !== 'animation' && genre === 'all' && country !== 'all'
         ? this.catalogFilters.countries.find(item => item.slug === country)?.name || ''
         : 'all',
-      type: type === 'animation'
+      type: !search.trim() && (type === 'animation' || (genre === 'all' && country === 'all' && year === 'all' && language === 'all'))
         ? type
-        : !search.trim() && genre === 'all' && country === 'all' && year === 'all' && language === 'all'
-          ? type
-          : 'latest'
+        : 'latest'
     };
-    const movies = data.items
-      .filter(item => type !== 'animation' || !search.trim() || `${item.name || ''} ${item.original_name || ''}`.toLocaleLowerCase('vi').includes(search.trim().toLocaleLowerCase('vi')))
-      .map(item => this.normalizeMovie(item, appliedFilters));
+
+    const movies = data.items.map(item => this.normalizeMovie(item, appliedFilters));
     movies.forEach(movie => this.apiMovies.set(movie.id, movie));
-    return { movies, pagination: data.paginate || null };
+    const result = { movies, pagination: data.paginate || null };
+    this.setCache(this.catalogCache, cacheKey, result);
+    return result;
   },
 
   async fetchMovieDetail(movie) {
     if (!movie || movie.source !== 'nguonc') return movie;
+
+    const cached = this.getCache(this.detailCache, movie.slug);
+    if (cached) return cached;
 
     const response = await fetch(`${this.apiBase}/film/${encodeURIComponent(movie.slug)}`);
     if (!response.ok) throw new Error(`Không tải được thông tin phim (HTTP ${response.status}).`);
@@ -161,6 +184,7 @@ const MovieDB = {
     const servers = (Array.isArray(sourceMovie.episodes) ? sourceMovie.episodes : [])
       .filter(server => Array.isArray(server.items) && server.items.length)
       .map(server => ({ name: server.server_name || 'Server', items: server.items }));
+
     const detail = {
       ...movie,
       title: sourceMovie.name || movie.title,
@@ -177,7 +201,9 @@ const MovieDB = {
       servers,
       episodes: servers[0]?.items.length || 0
     };
+
     this.apiMovies.set(detail.id, detail);
+    this.setCache(this.detailCache, movie.slug, detail);
     return detail;
   },
 

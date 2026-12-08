@@ -1,5 +1,5 @@
 /**
- * Main Application Routing & UI Controller
+ * Main Application Routing, Watch History & UI Controller
  */
 const app = {
   currentPage: 'home',
@@ -9,37 +9,141 @@ const app = {
   heroSwiper: null,
   watchLoadToken: 0,
   filterLoadToken: 0,
+  filterAbortController: null,
   explorePage: 1,
   exploreHasMore: false,
   exploreFilters: null,
   exploreType: 'series',
   searchTimer: null,
+  historyKey: 'sflix_watch_history',
+  fallbackPoster: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 450'%3E%3Crect width='300' height='450' fill='%23111726'/%3E%3Ctext x='50%25' y='50%25' fill='%23475569' font-family='sans-serif' font-size='20' text-anchor='middle'%3ESFlix%3C/text%3E%3C/svg%3E",
 
   init() {
-    // Khởi tạo các module
     MovieDB.movies = [];
     this.populateExploreFilters();
     this.populateYearFilter();
     PlayerController.init();
     TVNavigator.init();
     this.renderHomeSections();
+    this.renderContinueWatching();
     this.setupEventListeners();
 
-    // Lắng nghe hash router
     window.addEventListener('hashchange', () => this.handleRoute());
-    this.handleRoute(); // Trang ban đầu
+    this.handleRoute();
     this.loadHomeSections();
   },
 
-  setupSwiper() {
-    const trending = MovieDB.getTrending();
+  /* ── Skeleton Loading ── */
+  renderSkeletons(gridId, count = 6) {
+    const grid = document.getElementById(gridId);
+    if (!grid) return;
+    grid.innerHTML = Array.from({ length: count }, () => `
+      <div class="skeleton-card">
+        <div class="skeleton-poster"></div>
+        <div class="skeleton-line"></div>
+        <div class="skeleton-line short"></div>
+      </div>
+    `).join('');
+  },
+
+  /* ── Lịch sử xem phim (localStorage) ── */
+  getWatchHistory() {
+    try {
+      return JSON.parse(localStorage.getItem(this.historyKey)) || [];
+    } catch {
+      return [];
+    }
+  },
+
+  saveWatchHistory(time = 0) {
+    if (!this.currentMovie) return;
+    const history = this.getWatchHistory().filter(item => item.id !== this.currentMovie.id);
+    const episodes = this.getCurrentEpisodes();
+    const epObj = episodes[this.currentEpisode - 1];
+
+    history.unshift({
+      id: this.currentMovie.id,
+      title: this.currentMovie.title,
+      poster: this.currentMovie.poster,
+      year: this.currentMovie.year,
+      category: this.currentMovie.category,
+      episode: this.currentEpisode,
+      episodeName: epObj?.name || `Tập ${this.currentEpisode}`,
+      server: this.currentServer,
+      time: Math.floor(time),
+      updatedAt: Date.now()
+    });
+
+    localStorage.setItem(this.historyKey, JSON.stringify(history.slice(0, 18)));
+    this.renderContinueWatching();
+  },
+
+  getSavedProgress(movieId) {
+    return this.getWatchHistory().find(item => item.id === movieId) || null;
+  },
+
+  removeHistoryItem(movieId, event) {
+    if (event) event.stopPropagation();
+    const history = this.getWatchHistory().filter(item => item.id !== movieId);
+    localStorage.setItem(this.historyKey, JSON.stringify(history));
+    this.renderContinueWatching();
+  },
+
+  clearWatchHistory() {
+    localStorage.removeItem(this.historyKey);
+    this.renderContinueWatching();
+  },
+
+  renderContinueWatching() {
+    const section = document.getElementById('continue-watching-section');
+    const grid = document.getElementById('continue-watching-grid');
+    if (!section || !grid) return;
+
+    const history = this.getWatchHistory();
+    section.classList.toggle('hidden', !history.length);
+    if (!history.length) return;
+
+    grid.innerHTML = history.map(item => `
+      <div class="relative group">
+        <button type="button" class="movie-card tv-focusable cursor-pointer transition-all text-left w-full"
+             onclick="app.playMovie('${encodeURIComponent(item.id)}')"
+             data-id="${this.escapeHtml(item.id)}">
+          <div class="poster-container mb-2">
+            <img src="${this.escapeHtml(item.poster || this.fallbackPoster)}"
+                 onerror="this.onerror=null;this.src=app.fallbackPoster;"
+                 class="poster-img" alt="${this.escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer">
+            <span class="absolute top-2 left-2 bg-red-600/90 text-[10px] text-white font-bold px-1.5 py-0.5 rounded">
+              ${this.escapeHtml(item.episodeName)}
+            </span>
+          </div>
+          <h4 class="font-bold text-xs sm:text-sm text-slate-100 truncate group-hover:text-red-400">${this.escapeHtml(item.title)}</h4>
+          <div class="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+            <span>${this.escapeHtml(item.year || '')}</span>
+            <span class="text-[10px] px-1.5 py-0.2 bg-white/5 rounded">Đang xem</span>
+          </div>
+        </button>
+        <button type="button"
+                onclick="app.removeHistoryItem('${this.escapeHtml(item.id)}', event)"
+                title="Xóa khỏi lịch sử"
+                class="absolute top-2 right-2 z-10 w-6 h-6 rounded-full bg-black/75 hover:bg-red-600 text-slate-200 hover:text-white text-xs flex items-center justify-center opacity-80 group-hover:opacity-100 transition">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    `).join('');
+  },
+
+  /* ── Swiper & Home ── */
+  setupSwiper(heroMovies = null) {
+    const list = heroMovies || MovieDB.getTrending();
     const heroWrapper = document.getElementById('hero-slider-wrapper');
     if (!heroWrapper) return;
 
-    const movies = trending.slice(0, 5);
+    const movies = list.slice(0, 5);
     heroWrapper.innerHTML = movies.map(movie => `
       <div class="swiper-slide hero-slide relative">
-        <img src="${this.escapeHtml(movie.banner)}" class="hero-image w-full h-full object-cover" alt="${this.escapeHtml(movie.title)}">
+        <img src="${this.escapeHtml(movie.banner || this.fallbackPoster)}"
+             onerror="this.onerror=null;this.src=app.fallbackPoster;"
+             class="hero-image w-full h-full object-cover" alt="${this.escapeHtml(movie.title)}">
         <div class="hero-overlay absolute inset-0 flex flex-col justify-end p-6 sm:p-12">
           <span class="hero-kicker mb-3">ĐỀ XUẤT HÔM NAY <span></span></span>
           <h2 class="hero-title mb-2">${this.escapeHtml(movie.title)}</h2>
@@ -84,7 +188,9 @@ const app = {
            onclick="app.playMovie('${encodeURIComponent(movie.id)}')"
            data-id="${this.escapeHtml(movie.id)}">
         <div class="poster-container mb-2">
-          <img src="${this.escapeHtml(movie.poster)}" class="poster-img" alt="${this.escapeHtml(movie.title)}" loading="lazy" referrerpolicy="no-referrer">
+          <img src="${this.escapeHtml(movie.poster || this.fallbackPoster)}"
+               onerror="this.onerror=null;this.src=app.fallbackPoster;"
+               class="poster-img" alt="${this.escapeHtml(movie.title)}" loading="lazy" referrerpolicy="no-referrer">
           <span class="absolute top-2 left-2 bg-black/70 backdrop-blur text-[10px] text-amber-400 font-bold px-1.5 py-0.5 rounded">
             ${score}
           </span>
@@ -110,49 +216,57 @@ const app = {
 
   async loadHomeSections() {
     const status = document.getElementById('catalog-status');
+    ['latest-grid', 'trending-grid', 'action-grid', 'series-grid'].forEach(id => this.renderSkeletons(id, 6));
+
     const requests = await Promise.allSettled([
-      MovieDB.fetchCatalog(),
-      MovieDB.fetchCatalog({ genre: 'Hành Động' }),
-      MovieDB.fetchCatalog({ type: 'series' })
+      MovieDB.fetchCatalog({ page: 1 }),               // Phim Mới Cập Nhật
+      MovieDB.fetchCatalog({ page: 2 }),               // Phim Đang Thịnh Hành
+      MovieDB.fetchCatalog({ genre: 'Hành Động' }),    // Hành Động & Phiêu Lưu
+      MovieDB.fetchCatalog({ type: 'series' })         // Phim Bộ Đặc Sắc
     ]);
 
-    const [latestResult, actionResult, seriesResult] = requests;
+    const [latestResult, trendingResult, actionResult, seriesResult] = requests;
     if (latestResult.status === 'fulfilled') {
       const latest = latestResult.value.movies;
+      const trending = trendingResult.status === 'fulfilled' ? trendingResult.value.movies : [];
       const action = actionResult.status === 'fulfilled' ? actionResult.value.movies : [];
       const series = seriesResult.status === 'fulfilled' ? seriesResult.value.movies : [];
-      const combined = new Map([...latest, ...action, ...series].map(movie => [movie.id, movie]));
+
+      const combined = new Map([...latest, ...trending, ...action, ...series].map(movie => [movie.id, movie]));
       MovieDB.movies = [...combined.values()];
       latest.forEach(movie => { movie.isTrending = true; });
-      this.renderHomeSections({
-        trending: latest,
-        action,
-        series
-      });
-      this.setupSwiper();
+
+      this.renderHomeSections({ latest, trending, action, series });
+      this.setupSwiper(latest);
+
       if (status) status.classList.add('hidden');
-      if (actionResult.status === 'rejected' || seriesResult.status === 'rejected') {
+      if (trendingResult.status === 'rejected' || actionResult.status === 'rejected' || seriesResult.status === 'rejected') {
         this.setCatalogStatus('Một số danh mục chưa tải được. Bạn vẫn có thể tìm phim.', 'warning');
       }
       return;
     }
 
     MovieDB.movies = [];
-    this.renderHomeSections({ trending: [], action: [], series: [] });
+    this.renderHomeSections({ latest: [], trending: [], action: [], series: [] });
     if (status) {
       const message = latestResult.reason instanceof Error ? latestResult.reason.message : 'Lỗi kết nối không xác định.';
       status.textContent = `Không tải được danh sách phim từ NguonC: ${message}`;
       status.classList.remove('hidden');
       status.classList.add('is-error');
     }
-    this.setupSwiper();
+    this.setupSwiper([]);
   },
 
   renderHomeSections(sections = {}) {
+    const latestGrid = document.getElementById('latest-grid');
     const trendingGrid = document.getElementById('trending-grid');
     const actionGrid = document.getElementById('action-grid');
     const seriesGrid = document.getElementById('series-grid');
 
+    if (latestGrid) {
+      const movies = sections.latest || MovieDB.getTrending();
+      latestGrid.innerHTML = movies.map(m => this.renderMovieCard(m)).join('');
+    }
     if (trendingGrid) {
       const movies = sections.trending || MovieDB.getTrending();
       trendingGrid.innerHTML = movies.map(m => this.renderMovieCard(m)).join('');
@@ -260,23 +374,20 @@ const app = {
     if (target) {
       target.classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      if (pageName === 'home') this.setupSwiper();
+      if (pageName === 'home') {
+        this.renderContinueWatching();
+        this.setupSwiper();
+      }
     }
 
-    // Cập nhật tab active trên navigation
     document.querySelectorAll('.nav-link').forEach(btn => {
-      if (btn.dataset.page === pageName) {
-        btn.classList.add('active');
-      } else {
-        btn.classList.remove('active');
-      }
+      btn.classList.toggle('active', btn.dataset.page === pageName);
     });
 
-    // Reset TV focus vào phần tử đầu tiên của trang mới
     setTimeout(() => {
       const firstFocusable = target ? target.querySelector(TVNavigator.focusableSelector) : null;
       if (firstFocusable) {
-        TVNavigator.setFocus(firstFocusable);
+        TVNavigator.setFocus(firstFocusable, false);
       }
     }, 200);
   },
@@ -292,10 +403,13 @@ const app = {
       this.setWatchStatus('Không tìm thấy phim trong danh sách.', 'error');
       return;
     }
+
+    const saved = this.getSavedProgress(movie.id);
     if (!this.currentMovie || this.currentMovie.id !== movie.id) {
-      this.currentEpisode = 1;
-      this.currentServer = 0;
+      this.currentEpisode = saved ? saved.episode : 1;
+      this.currentServer = saved ? saved.server : 0;
     }
+
     this.currentMovie = movie;
     PlayerController.clearStream();
     this.renderServers([]);
@@ -305,7 +419,9 @@ const app = {
       this.renderEpisodeList(movie.episodes || 1, this.currentEpisode);
       this.renderServers([]);
       this.updateEpisodeNavigation();
-      PlayerController.loadStream(this.getEpisodeStream(movie, this.currentEpisode));
+      const startTime = (saved && saved.episode === this.currentEpisode) ? (saved.time || 0) : 0;
+      PlayerController.loadStream(this.getEpisodeStream(movie, this.currentEpisode), startTime);
+      this.saveWatchHistory(startTime);
       return;
     }
 
@@ -327,7 +443,8 @@ const app = {
         this.setWatchStatus('NguonC chưa cung cấp tập phát cho phim này.', 'warning');
         return;
       }
-      this.loadCurrentEpisode();
+      const startTime = (saved && saved.episode === this.currentEpisode) ? (saved.time || 0) : 0;
+      this.loadCurrentEpisode(startTime);
     } catch (error) {
       if (requestToken !== this.watchLoadToken) return;
       this.setWatchStatus(`Không tải được phim: ${error.message}`, 'error');
@@ -367,16 +484,24 @@ const app = {
 
   renderEpisodeList(count, activeEpisode = 1) {
     const list = document.getElementById('episode-list');
+    const searchBox = document.getElementById('episode-search');
     const episodes = Array.isArray(count) ? count : null;
     const episodeCount = episodes ? episodes.length : count;
+
     document.getElementById('episode-count-badge').textContent = `${activeEpisode} / ${episodeCount}`;
+    if (searchBox) {
+      searchBox.classList.toggle('hidden', episodeCount <= 24);
+      searchBox.value = '';
+    }
     if (!list) return;
 
     let html = '';
     for (let i = 1; i <= episodeCount; i++) {
-      const episodeName = episodes ? (episodes[i - 1].name || `Tập ${i}`) : i;
+      const episodeName = episodes ? (episodes[i - 1].name || `Tập ${i}`) : String(i);
       html += `
         <button class="tv-focusable episode-btn ${i === activeEpisode ? 'bg-red-600 text-white' : 'bg-white/5 text-slate-300 hover:bg-white/10'} font-bold py-2 rounded-lg text-xs"
+                data-ep-num="${i}"
+                data-ep-name="${this.escapeHtml(episodeName.toLowerCase())}"
                 aria-current="${i === activeEpisode ? 'true' : 'false'}"
                 onclick="app.selectEpisode(${i}, this)">
           ${this.escapeHtml(episodeName)}
@@ -384,6 +509,14 @@ const app = {
       `;
     }
     list.innerHTML = html;
+  },
+
+  filterEpisodeList(keyword) {
+    const q = keyword.trim().toLowerCase();
+    document.querySelectorAll('#episode-list .episode-btn').forEach(btn => {
+      const match = !q || btn.dataset.epNum.includes(q) || btn.dataset.epName.includes(q);
+      btn.classList.toggle('hidden', !match);
+    });
   },
 
   selectEpisode(ep, btn) {
@@ -397,7 +530,7 @@ const app = {
       b.classList.add('bg-white/5', 'text-slate-300');
       b.setAttribute('aria-current', 'false');
     });
-    const selectedButton = btn || document.querySelector(`.episode-btn:nth-child(${ep})`);
+    const selectedButton = btn || document.querySelector(`.episode-btn[data-ep-num="${ep}"]`);
     if (selectedButton) {
       selectedButton.classList.remove('bg-white/5', 'text-slate-300');
       selectedButton.classList.add('bg-red-600', 'text-white');
@@ -405,7 +538,7 @@ const app = {
     }
 
     this.updateEpisodeNavigation();
-    this.loadCurrentEpisode();
+    this.loadCurrentEpisode(0);
   },
 
   getCurrentEpisodes() {
@@ -415,12 +548,13 @@ const app = {
     return Array.from({ length: this.currentMovie?.episodes || 0 }, (_, index) => ({ name: String(index + 1) }));
   },
 
-  loadCurrentEpisode() {
+  loadCurrentEpisode(startTime = 0) {
     if (!this.currentMovie) return;
     const stream = this.getEpisodeStream(this.currentMovie, this.currentEpisode);
     if (stream) {
       try {
-        PlayerController.loadStream(stream);
+        PlayerController.loadStream(stream, startTime);
+        this.saveWatchHistory(startTime);
         this.setWatchStatus('');
       } catch (error) {
         this.setWatchStatus(`Không thể phát tập này: ${error.message}`, 'error');
@@ -453,7 +587,7 @@ const app = {
     this.renderServers(this.currentMovie.servers);
     this.renderEpisodeList(this.getCurrentEpisodes(), this.currentEpisode);
     this.updateEpisodeNavigation();
-    this.loadCurrentEpisode();
+    this.loadCurrentEpisode(0);
   },
 
   nextEpisode() {
@@ -481,19 +615,25 @@ const app = {
     const search = document.getElementById('search-input').value.trim();
     const type = this.exploreType;
     const filters = { genre, country, year, language, search, type };
+
     if (!append) {
+      if (this.filterAbortController) this.filterAbortController.abort();
+      this.filterAbortController = new AbortController();
       this.filterLoadToken++;
       this.explorePage = 1;
       this.exploreFilters = filters;
     }
+
     const requestToken = this.filterLoadToken;
+    const signal = this.filterAbortController?.signal;
     const page = append ? this.explorePage + 1 : 1;
     const grid = document.getElementById('explore-grid');
     const countEl = document.getElementById('filter-result-count');
     const loadMore = document.getElementById('explore-load-more');
+
     if (!append) {
       if (countEl) countEl.textContent = 'Đang tải phim...';
-      if (grid) grid.replaceChildren();
+      if (grid) this.renderSkeletons('explore-grid', 12);
       if (loadMore) loadMore.classList.add('hidden');
     } else if (loadMore) {
       loadMore.disabled = true;
@@ -501,20 +641,23 @@ const app = {
     }
 
     try {
-      const result = await MovieDB.fetchCatalog({ ...filters, page });
+      const result = await MovieDB.fetchCatalog({ ...filters, page, signal });
       if (requestToken !== this.filterLoadToken) return;
-      let movies = result.movies.filter(movie => {
-        if (type === 'animation') return movie.catalogType === 'animation';
-        return type === 'series' ? movie.category === 'series' : movie.category === 'movie';
-      });
+
+      let movies = result.movies;
+
+      if (!search) {
+        movies = movies.filter(movie => {
+          if (type === 'animation') return movie.catalogType === 'animation';
+          return type === 'series' ? movie.category === 'series' : movie.category === 'movie';
+        });
+      }
+
       if (year !== 'all') movies = movies.filter(movie => String(movie.year) === year);
       if (language !== 'all') {
         movies = movies.filter(movie => MovieDB.toSlug(movie.language || '').includes(language));
       }
-      if (search && type === 'animation') {
-        const keyword = search.toLocaleLowerCase('vi');
-        movies = movies.filter(movie => `${movie.title} ${movie.originalTitle}`.toLocaleLowerCase('vi').includes(keyword));
-      }
+
       if (append && grid) {
         const existingIds = new Set([...grid.querySelectorAll('[data-id]')].map(card => card.dataset.id));
         movies = movies.filter(movie => !existingIds.has(movie.id));
@@ -531,13 +674,18 @@ const app = {
       const totalPages = Number(pagination.total_page || pagination.total_pages || pagination.totalPages || 0);
       const hasMore = totalPages ? currentPage < totalPages : result.movies.length >= 20;
       this.exploreHasMore = hasMore;
+
       if (countEl) {
         const total = Number(pagination.total_items || pagination.totalItems || 0);
         const visibleCount = grid?.querySelectorAll('[data-id]').length || movies.length;
         const exactTabCatalog = !search && genre === 'all' && country === 'all' && year === 'all' && language === 'all';
-        countEl.textContent = exactTabCatalog && total
-          ? `Hiển thị ${visibleCount} / ${total} phim`
-          : `Đã tải ${visibleCount} ${type === 'series' ? 'phim bộ' : type === 'movies' ? 'phim lẻ' : 'phim hoạt hình'}`;
+        if (search) {
+          countEl.textContent = `Tìm thấy ${visibleCount} kết quả cho "${search}"`;
+        } else if (exactTabCatalog && total) {
+          countEl.textContent = `Hiển thị ${visibleCount} / ${total} phim`;
+        } else {
+          countEl.textContent = `Đã tải ${visibleCount} ${type === 'series' ? 'phim bộ' : type === 'movies' ? 'phim lẻ' : 'phim hoạt hình'}`;
+        }
       }
       if (loadMore) {
         loadMore.classList.toggle('hidden', !hasMore);
@@ -545,7 +693,7 @@ const app = {
         loadMore.textContent = 'Tải thêm phim';
       }
     } catch (error) {
-      if (requestToken !== this.filterLoadToken) return;
+      if (error.name === 'AbortError' || requestToken !== this.filterLoadToken) return;
       const message = error instanceof Error ? error.message : 'Lỗi kết nối không xác định.';
       if (countEl) countEl.textContent = `Không tải được danh sách: ${message}`;
       if (grid && !append) {
@@ -570,7 +718,6 @@ const app = {
   },
 
   setupEventListeners() {
-    // Navigation bar clicks
     document.querySelectorAll('.nav-link').forEach(btn => {
       btn.addEventListener('click', () => {
         this.navigate(btn.dataset.page);
@@ -582,19 +729,23 @@ const app = {
       nextEpisodeBtn.addEventListener('click', () => this.nextEpisode());
     }
 
+    const episodeSearch = document.getElementById('episode-search');
+    if (episodeSearch) {
+      episodeSearch.addEventListener('input', (e) => this.filterEpisodeList(e.target.value));
+    }
+
     document.querySelectorAll('.explore-tab').forEach(button => {
       button.addEventListener('click', () => this.navigate('explore', button.dataset.exploreType));
     });
 
-    // Filter selectors
     ['filter-genre', 'filter-country', 'filter-year', 'filter-language'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.addEventListener('change', () => this.handleExploreFilterChange(id));
     });
+
     const loadMoreBtn = document.getElementById('explore-load-more');
     if (loadMoreBtn) loadMoreBtn.addEventListener('click', () => this.filterMovies({ append: true }));
 
-    // Realtime search
     const searchInput = document.getElementById('search-input');
     const clearBtn = document.getElementById('clear-search');
     if (searchInput) {
@@ -621,24 +772,28 @@ const app = {
       });
     }
 
-    // Modal Remote guide
     const guideBtn = document.getElementById('tv-guide-btn');
     const guideModal = document.getElementById('tv-guide-modal');
     const closeBtn = document.getElementById('close-guide-btn');
     const ackBtn = document.getElementById('ack-guide-btn');
 
     if (guideBtn && guideModal) {
-      guideBtn.addEventListener('click', () => guideModal.classList.remove('hidden'));
+      guideBtn.addEventListener('click', () => {
+        guideModal.classList.remove('hidden');
+        if (ackBtn) TVNavigator.setFocus(ackBtn, false);
+      });
     }
     [closeBtn, ackBtn].forEach(b => {
       if (b && guideModal) {
-        b.addEventListener('click', () => guideModal.classList.add('hidden'));
+        b.addEventListener('click', () => {
+          guideModal.classList.add('hidden');
+          if (guideBtn) TVNavigator.setFocus(guideBtn, false);
+        });
       }
     });
   }
 };
 
-// Start application
 document.addEventListener('DOMContentLoaded', () => {
   app.init();
 });

@@ -1,7 +1,6 @@
 /**
  * Spatial TV Remote & D-Pad Keyboard Navigation Engine
- * Hỗ trợ: Phím mũi tên (ArrowUp, ArrowDown, ArrowLeft, ArrowRight), Enter, Backspace, Escape, Space, F
- * Tự động tính toán khoảng cách 2D để nhảy tới phần tử trực quan gần nhất (Spatial Navigation)
+ * Hỗ trợ: Focus trap trong Modal, không xung đột <select> và <input>
  */
 const TVNavigator = {
   currentFocus: null,
@@ -9,26 +8,32 @@ const TVNavigator = {
 
   init() {
     window.addEventListener('keydown', (e) => this.handleKeyDown(e));
-    // Chuột hover vào element cũng tự cập nhật focus
+
+    // Cập nhật focus ngầm khi rê chuột, tránh gây giật scroll
     document.addEventListener('mouseover', (e) => {
       const target = e.target.closest(this.focusableSelector);
       if (target && target !== this.currentFocus) {
-        this.setFocus(target, false);
+        if (this.currentFocus) {
+          this.currentFocus.classList.remove('tv-focused');
+        }
+        this.currentFocus = target;
       }
     });
 
-    // Thiết lập focus đầu tiên sau khi trang load
     setTimeout(() => {
       if (!this.currentFocus) {
         const first = document.querySelector(this.focusableSelector);
-        if (first) this.setFocus(first);
+        if (first) this.setFocus(first, false);
       }
     }, 400);
   },
 
   getFocusableElements() {
-    // Chỉ lấy các elements nằm trong trang đang hiển thị
-    return Array.from(document.querySelectorAll(this.focusableSelector)).filter(el => {
+    // Khóa focus trong Modal nếu modal đang mở
+    const guideModal = document.getElementById('tv-guide-modal');
+    const root = (guideModal && !guideModal.classList.contains('hidden')) ? guideModal : document;
+
+    return Array.from(root.querySelectorAll(this.focusableSelector)).filter(el => {
       return el.offsetParent !== null && !el.closest('.hidden');
     });
   },
@@ -48,14 +53,22 @@ const TVNavigator = {
   },
 
   handleKeyDown(e) {
-    // Khi đang gõ phím trong ô tìm kiếm, không chặn các nút mũi tên trừ Enter/Esc
-    if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+    const active = document.activeElement;
+    const tag = active ? active.tagName : '';
+
+    // Đang gõ trong ô input (tìm phim / tìm tập)
+    if (tag === 'INPUT') {
       if (e.key === 'Escape' || e.key === 'ArrowDown') {
-        document.activeElement.blur();
-        const firstMovie = document.querySelector('.movie-card.tv-focusable');
-        if (firstMovie) this.setFocus(firstMovie);
+        active.blur();
+        const firstCard = document.querySelector('.movie-card.tv-focusable, .episode-btn.tv-focusable');
+        if (firstCard) this.setFocus(firstCard);
         e.preventDefault();
       }
+      return;
+    }
+
+    // Đang mở dropdown <select>: nhường ArrowUp / ArrowDown / Enter cho trình duyệt chọn mục
+    if (tag === 'SELECT' && ['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) {
       return;
     }
 
@@ -77,14 +90,14 @@ const TVNavigator = {
     }
 
     if (key === 'Escape' || key === 'Backspace' || key === 'BrowserBack') {
-      // Nếu modal đang mở thì đóng modal
       const guideModal = document.getElementById('tv-guide-modal');
       if (guideModal && !guideModal.classList.contains('hidden')) {
         e.preventDefault();
         guideModal.classList.add('hidden');
+        const guideBtn = document.getElementById('tv-guide-btn');
+        if (guideBtn) this.setFocus(guideBtn, false);
         return;
       }
-      // Nếu đang ở trang xem phim thì back về trang chủ
       if (window.location.hash.startsWith('#watch')) {
         e.preventDefault();
         window.history.back();
@@ -92,13 +105,15 @@ const TVNavigator = {
       return;
     }
 
-    // Media shortcuts
-    if (key === ' ' || key === 'Spacebar') {
-      e.preventDefault();
-      if (window.PlayerController) window.PlayerController.togglePlay();
-    } else if (key === 'f' || key === 'F') {
-      e.preventDefault();
-      if (window.PlayerController) window.PlayerController.toggleFullscreen();
+    // Phím tắt Space / F khi xem bằng Plyr
+    if (window.location.hash.startsWith('#watch') && window.PlayerController && !window.PlayerController.isEmbedActive()) {
+      if (key === ' ' || key === 'Spacebar') {
+        e.preventDefault();
+        window.PlayerController.togglePlay();
+      } else if (key === 'f' || key === 'F') {
+        e.preventDefault();
+        window.PlayerController.toggleFullscreen();
+      }
     }
   },
 
@@ -137,29 +152,28 @@ const TVNavigator = {
 
       switch (direction) {
         case 'ArrowRight':
-          isValid = dx > 8; // ở phía bên phải
+          isValid = dx > 8;
           primaryDist = dx;
           secondaryDist = Math.abs(dy);
           break;
         case 'ArrowLeft':
-          isValid = dx < -8; // ở phía bên trái
+          isValid = dx < -8;
           primaryDist = -dx;
           secondaryDist = Math.abs(dy);
           break;
         case 'ArrowDown':
-          isValid = dy > 8; // ở phía dưới
+          isValid = dy > 8;
           primaryDist = dy;
           secondaryDist = Math.abs(dx);
           break;
         case 'ArrowUp':
-          isValid = dy < -8; // ở phía trên
+          isValid = dy < -8;
           primaryDist = -dy;
           secondaryDist = Math.abs(dx);
           break;
       }
 
       if (isValid) {
-        // Trọng số ưu tiên đi theo trục chính, phạt góc lệch lớn
         const score = primaryDist + (secondaryDist * 2.2);
         if (score < minDistance) {
           minDistance = score;
